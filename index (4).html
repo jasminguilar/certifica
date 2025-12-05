@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Sistema de Certificados MST - A4 con márgenes</title>
+
+    <!-- Fonts & Libraries -->
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        :root{
+            --primary:#0b3d91;
+            --gold:#d4af37;
+            --bg:#f4f7fb;
+            --card:#ffffff;
+        }
+        *{box-sizing:border-box;margin:0;padding:0}
+        body{font-family:'Poppins',sans-serif;background:var(--bg);color:#222}
+        .hidden{display:none!important}
+        .header{background:linear-gradient(135deg,var(--primary),#1360c6);color:white;padding:1rem 2rem;display:flex;justify-content:space-between;align-items:center}
+        .header h1{font-family:'Playfair Display',serif;font-size:1.4rem}
+        .btn{padding:0.5rem 0.9rem;border-radius:8px;border:none;cursor:pointer;font-weight:600}
+        .btn-primary{background:var(--primary);color:white}
+        .btn-secondary{background:#6c757d;color:white}
+        .btn-success{background:#28a745;color:white}
+        .btn-danger{background:#dc3545;color:white}
+
+        .login-container{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--primary),#1360c6)}
+        .login-box{background:white;padding:2.5rem;border-radius:12px;width:100%;max-width:420px;box-shadow:0 12px 40px rgba(3,23,70,0.25)}
+        .login-box h2{font-family:'Playfair Display',serif;color:var(--primary);margin-bottom:1rem;text-align:center}
+
+        .dashboard{max-width:1400px;margin:1.5rem auto;padding:1.5rem}
+        .nav-tabs{display:flex;gap:0.5rem;margin-bottom:1.2rem}
+        .nav-tab{padding:0.6rem 1rem;border:1px solid #e6eefc;background:white;border-radius:8px;cursor:pointer;font-weight:600;color:var(--primary)}
+        .nav-tab.active{background:linear-gradient(90deg,#fff,#f3fbff);box-shadow:0 4px 18px rgba(11,61,145,0.08)}
+
+        .card{background:var(--card);padding:1.2rem;border-radius:12px;box-shadow:0 6px 20px rgba(11,61,145,0.05);margin-bottom:1rem}
+        table{width:100%;border-collapse:collapse}
+        table th,table td{padding:0.8rem;border-bottom:1px solid #f1f5fb;text-align:left}
+
+        /* search */
+        .search-row{display:flex;gap:0.6rem;align-items:center;margin-bottom:0.8rem}
+        .search-input{padding:0.6rem;border-radius:8px;border:1px solid #e6eefc;flex:1}
+
+        /* certificate (preview styling) */
+        .certificate-wrapper{
+            width:100%;
+            max-width:900px;
+            /* maintain A4 aspect but smaller for preview */
+            aspect-ratio: 1122/793;
+            margin:1.2rem auto;
+            position:relative;
+            background:linear-gradient(135deg,#ffffff,#f7fbff);
+            padding:4%;
+            box-shadow:0 10px 40px rgba(11,61,145,0.1);
+            border-radius:14px;
+            overflow:hidden;
+            border:6px solid rgba(212,175,55,0.12);
+        }
+        .certificate-border{position:absolute;inset:20px;border:4px solid rgba(11,61,145,0.06);pointer-events:none;border-radius:10px;box-shadow: inset 0 0 0 3px rgba(212,175,55,0.06);}
+        .cert-company-name{position:absolute;top:36px;left:5%;font-weight:800;color:var(--primary);letter-spacing:2px}
+        .cert-title{font-family:'Playfair Display',serif;font-size:44px;color:var(--primary);text-align:center;margin-top:70px;font-weight:700}
+        .cert-subtitle{text-align:center;color:#455; margin-top:6px;font-size:18px}
+        .cert-recipient{display:block;text-align:center;font-family:'Playfair Display',serif;font-size:34px;margin:18px 0;padding-bottom:6px;border-bottom:3px solid rgba(212,175,55,0.35);width:80%;margin-left:auto;margin-right:auto}
+        .cert-body-text{max-width:80%;margin:0 auto;text-align:center;color:#333;font-size:16px;line-height:1.5}
+        .cert-footer{display:flex;justify-content:space-between;align-items:flex-end;margin-top:36px;padding:0 2%}
+        .cert-signature-block{text-align:center}
+        .signature-line{height:1px;width:180px;background:#111;margin:8px auto;border-top:2px solid #222}
+        .signature-name{font-weight:700;color:var(--primary)}
+        .cert-qr-block{position:absolute;right:40px;bottom:40px;text-align:center}
+        #qrcode{width:88px;height:88px;padding:6px;background:white;border-radius:8px;border:2px solid var(--primary)}
+
+        @media(max-width:900px){ .certificate-wrapper{max-width:680px} .cert-title{font-size:30px} .cert-recipient{font-size:24px} }
+
+        /* A4 fixed container used for PDF render (1122x793) with 20px inner margin */
+        .a4-render-container {
+            width:1122px;
+            height:793px;
+            background:white;
+            box-sizing:border-box;
+            padding:20px; /* margins requested */
+        }
+        /* Inside A4, maintain the certificate-inner area to match preview */
+        .certificate-inner {
+            width:100%;
+            height:100%;
+            position:relative;
+            background:linear-gradient(135deg,#ffffff,#f7fbff);
+            border:6px solid rgba(212,175,55,0.12);
+            border-radius:10px;
+            padding:40px;
+            overflow:hidden;
+        }
+    </style>
+</head>
+<body>
+    <!-- LOGIN -->
+    <div id="loginView" class="login-container">
+        <div class="login-box">
+            <h2>🎓 Sistema MST Certifica</h2>
+            <p style="text-align:center;color:#666;margin-bottom:1rem">Acceso Administrativo</p>
+            <form id="loginForm">
+                <div style="margin-bottom:0.9rem">
+                    <label>Usuario</label>
+                    <input id="loginUsername" type="text" placeholder="admin" required style="width:100%;padding:0.7rem;border-radius:8px;border:1px solid #e8f0ff">
+                </div>
+                <div style="margin-bottom:0.9rem">
+                    <label>Contraseña</label>
+                    <input id="loginPassword" type="password" placeholder="admin123" required style="width:100%;padding:0.7rem;border-radius:8px;border:1px solid #e8f0ff">
+                </div>
+                <button class="btn btn-primary" style="width:100%;margin-top:0.4rem">Iniciar Sesión</button>
+                <p style="font-size:0.9rem;color:#999;margin-top:0.7rem;text-align:center">Usuario demo: admin / admin123</p>
+            </form>
+        </div>
+    </div>
+
+    <!-- DASHBOARD -->
+    <div id="dashboardView" class="hidden">
+        <div class="header">
+            <h1>🎓 MST CERTIFICA - Panel</h1>
+            <div style="display:flex;gap:1rem;align-items:center">
+                <span id="usernameDisplay">Admin</span>
+                <button class="btn btn-danger" onclick="logout()">Cerrar Sesión</button>
+            </div>
+        </div>
+
+        <div class="dashboard">
+            <div class="nav-tabs">
+                <button class="nav-tab active" onclick="showTab('students')">Gestionar Alumnos</button>
+                <button class="nav-tab" onclick="showTab('certificates')">Generar Certificados</button>
+                <button class="nav-tab" onclick="showTab('issued')">Certificados Emitidos</button>
+            </div>
+
+            <div id="studentsTab" class="tab-content">
+                <div class="card">
+                    <h3>Agregar Alumno Individual</h3>
+                    <form id="studentForm">
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.8rem">
+                            <div><label>Nombre Completo *</label><input id="studentName" required style="width:100%;padding:0.6rem;border-radius:8px;border:1px solid #eef5ff"></div>
+                            <div><label>DNI *</label><input id="studentDNI" required style="width:100%;padding:0.6rem;border-radius:8px;border:1px solid #eef5ff"></div>
+                            <div><label>Email</label><input id="studentEmail" type="email" style="width:100%;padding:0.6rem;border-radius:8px;border:1px solid #eef5ff"></div>
+                            <div><label>Curso</label><input id="studentCourse" style="width:100%;padding:0.6rem;border-radius:8px;border:1px solid #eef5ff"></div>
+                        </div>
+                        <button class="btn btn-success" style="margin-top:0.8rem">Agregar Alumno</button>
+                    </form>
+                </div>
+
+                <div class="card">
+                    <h3>Importar desde Excel</h3>
+                    <div class="file-upload-zone" onclick="document.getElementById('excelFile').click()" style="border:2px dashed #e6eefc;padding:1rem;border-radius:8px;cursor:pointer">
+                        <p style="color:#666">📄 Haz clic para subir archivo Excel (.xlsx,.xls,.csv)</p>
+                        <p style="font-size:0.9rem;color:#999">Columnas: NOMBRE, DNI</p>
+                        <input id="excelFile" type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="importExcel()">
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h3>Lista de Alumnos</h3>
+                    <table>
+                        <thead><tr><th>Nombre</th><th>DNI</th><th>Email</th><th>Curso</th><th>Acciones</th></tr></thead>
+                        <tbody id="studentsTableBody"><tr><td colspan="5" style="text-align:center;color:#999">No hay alumnos registrados</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="certificatesTab" class="tab-content hidden">
+                <div class="card">
+                    <h3>Configuración del Certificado</h3>
+                    <form id="certConfigForm">
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.8rem">
+                            <div><label>Título</label><input id="certTitle" type="text" value="CERTIFICADO DE LOGRO" style="width:100%;padding:0.6rem;border-radius:8px"></div>
+                            <div><label>Subtítulo</label><input id="certSubtitle" type="text" value="Se otorga este reconocimiento a:" style="width:100%;padding:0.6rem;border-radius:8px"></div>
+                        </div>
+                        <div style="margin-top:0.6rem">
+                            <label>Cuerpo del Texto</label>
+                            <textarea id="certBody" rows="3" style="width:100%;padding:0.6rem;border-radius:8px">Por su participación y conclusión exitosa del programa de capacitación.</textarea>
+                        </div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.6rem;margin-top:0.6rem">
+                            <div><label>Firmante 1 - Nombre</label><input id="sign1Name" value="Dr. J. K. Doe" style="width:100%;padding:0.6rem;border-radius:8px"></div>
+                            <div><label>Firmante 1 - Cargo</label><input id="sign1Title" value="Director Ejecutivo" style="width:100%;padding:0.6rem;border-radius:8px"></div>
+                            <div><label>Firmante 2 - Nombre</label><input id="sign2Name" value="Coordinador del Programa" style="width:100%;padding:0.6rem;border-radius:8px"></div>
+                            <div><label>Firmante 2 - Cargo</label><input id="sign2Title" value="Jefe de Departamento" style="width:100%;padding:0.6rem;border-radius:8px"></div>
+                        </div>
+                        <div style="margin-top:0.6rem"><label>Fecha</label><input id="certDate" type="date" style="padding:0.5rem;border-radius:8px"></div>
+                    </form>
+                </div>
+
+                <div class="card">
+                    <h3>Generar Certificados</h3>
+                    <div style="display:flex;gap:0.6rem">
+                        <button class="btn btn-primary" onclick="generateBatchCertificates()">Generar para Todos</button>
+                        <button class="btn btn-secondary" onclick="showCertificatePreview()">Vista Previa</button>
+                    </div>
+                    <p style="margin-top:0.6rem;color:#666">Se generarán <strong id="studentCount">0</strong> certificados con enlaces únicos y códigos QR</p>
+                </div>
+
+                <div id="certificatePreview" class="hidden">
+                    <div class="card">
+                        <h3>Vista Previa</h3>
+                        <div id="certificateContainer"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="issuedTab" class="tab-content hidden">
+                <div class="card">
+                    <h3>Certificados Emitidos</h3>
+
+                    <div class="search-row">
+                        <input id="issuedSearch" class="search-input" placeholder="Buscar por DNI, nombre o ID..." />
+                        <button class="btn btn-secondary" onclick="clearIssuedSearch()">Limpiar</button>
+                    </div>
+
+                    <table>
+                        <thead><tr><th>ID</th><th>Alumno</th><th>DNI</th><th>Curso</th><th>Fecha Emisión</th><th>Acciones</th></tr></thead>
+                        <tbody id="issuedTableBody"><tr><td colspan="6" style="text-align:center;color:#999">No hay certificados emitidos</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- VERIFY -->
+    <div id="verifyView" class="hidden" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:2rem">
+        <div style="background:white;padding:2rem;border-radius:12px;max-width:600px;width:100%;box-shadow:0 12px 40px rgba(3,23,70,0.08);text-align:center">
+            <h2 style="color:var(--primary)">🔐 Verificar Certificado</h2>
+            <p>Ingrese su DNI para acceder al certificado</p>
+            <form id="verifyForm">
+                <div style="margin:0.6rem 0"><label>Número de DNI</label><input id="verifyDNI" required style="width:100%;padding:0.6rem;border-radius:8px"></div>
+                <input type="hidden" id="verifyCertId">
+                <button class="btn btn-primary" style="width:100%">Verificar y Ver Certificado</button>
+            </form>
+            <div id="verifyResult" class="hidden" style="margin-top:1rem"></div>
+            <button class="btn btn-secondary" style="width:100%;margin-top:0.8rem" onclick="backToLogin()">Volver</button>
+        </div>
+    </div>
+
+<script>
+    // Data
+    let students = [];
+    let certificates = [];
+    let currentUser = null;
+
+    document.addEventListener('DOMContentLoaded', () => {
+        loadFromStorage();
+        document.getElementById('certDate').valueAsDate = new Date();
+        updateStudentCount();
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const certId = urlParams.get('cert');
+        if (certId) showVerifyView(certId);
+
+        // search input events
+        const issuedSearch = document.getElementById('issuedSearch');
+        issuedSearch.addEventListener('input', () => renderIssuedCertificates(issuedSearch.value));
+    });
+
+    // Login
+    document.getElementById('loginForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const u = document.getElementById('loginUsername').value;
+        const p = document.getElementById('loginPassword').value;
+        if (u === 'admin' && p === 'admin123') {
+            currentUser = {username:'admin', role:'admin'};
+            document.getElementById('usernameDisplay').textContent = u;
+            showView('dashboard');
+        } else {
+            alert('Credenciales incorrectas. Use admin / admin123');
+        }
+    });
+
+    function logout(){ currentUser=null; showView('login'); }
+
+    function showView(view){
+        document.getElementById('loginView').classList.add('hidden');
+        document.getElementById('dashboardView').classList.add('hidden');
+        document.getElementById('verifyView').classList.add('hidden');
+        if (view === 'login') document.getElementById('loginView').classList.remove('hidden');
+        if (view === 'dashboard') document.getElementById('dashboardView').classList.remove('hidden');
+        if (view === 'verify') document.getElementById('verifyView').classList.remove('hidden');
+    }
+
+    function showTab(tab){
+        document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+        event.target.classList.add('active');
+        document.getElementById(tab + 'Tab').classList.remove('hidden');
+        if (tab === 'certificates') updateStudentCount();
+        if (tab === 'issued') renderIssuedCertificates();
+    }
+
+    // Students
+    document.getElementById('studentForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const st = {
+            id: Date.now(),
+            nombre: document.getElementById('studentName').value,
+            dni: document.getElementById('studentDNI').value,
+            email: document.getElementById('studentEmail').value || '',
+            curso: document.getElementById('studentCourse').value || ''
+        };
+        students.push(st);
+        saveToStorage();
+        renderStudentsTable();
+        e.target.reset();
+        alert('Alumno agregado');
+    });
+
+    function renderStudentsTable(){
+        const tbody = document.getElementById('studentsTableBody');
+        if (students.length === 0) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#999">No hay alumnos registrados</td></tr>'; return; }
+        tbody.innerHTML = students.map(s => `
+            <tr>
+                <td>${s.nombre}</td>
+                <td>${s.dni}</td>
+                <td>${s.email}</td>
+                <td>${s.curso}</td>
+                <td><button class="btn btn-danger" style="padding:.3rem .6rem" onclick="deleteStudent(${s.id})">Eliminar</button></td>
+            </tr>
+        `).join('');
+    }
+
+    function deleteStudent(id){
+        if (!confirm('¿Eliminar alumno?')) return;
+        students = students.filter(s => s.id !== id);
+        saveToStorage();
+        renderStudentsTable();
+    }
+
+    function importExcel(){
+        const file = document.getElementById('excelFile').files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e){
+            const data = new Uint8Array(e.target.result);
+            const wb = XLSX.read(data, {type:'array'});
+            const sheet = wb.Sheets[wb.SheetNames[0]];
+            const json = XLSX.utils.sheet_to_json(sheet);
+            let imported = 0;
+            json.forEach(row => {
+                const nombre = row.NOMBRE || row.Nombre || row.nombre || '';
+                const dni = row.DNI || row.dni || row.Documento || row.documento || '';
+                if (nombre && dni){
+                    students.push({id:Date.now()+Math.random(), nombre:String(nombre), dni:String(dni), email:row.EMAIL||'', curso:row.CURSO||''});
+                    imported++;
+                }
+            });
+            saveToStorage();
+            renderStudentsTable();
+            alert(`Se importaron ${imported} alumnos`);
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function updateStudentCount(){ document.getElementById('studentCount').textContent = students.length; }
+
+    // Certificates
+    function generateBatchCertificates(){
+        if (students.length === 0){ alert('No hay alumnos.'); return; }
+        if (!confirm(`¿Generar ${students.length} certificados?`)) return;
+        const cfg = getCertificateConfig();
+        let generated = 0;
+        students.forEach(s => {
+            const id = generateId();
+            const cert = {
+                id: id,
+                studentId: s.id,
+                studentName: s.nombre,
+                studentDNI: s.dni,
+                studentCourse: s.curso,
+                date: new Date().toISOString(),
+                config: cfg,
+                url: `${window.location.origin}${window.location.pathname}?cert=${id}`
+            };
+            certificates.push(cert);
+            generated++;
+        });
+        saveToStorage();
+        alert(`Se generaron ${generated} certificados`);
+        showTab('issued');
+    }
+
+    function getCertificateConfig(){
+        return {
+            template: 'premium-azul-oro',
+            title: document.getElementById('certTitle').value,
+            subtitle: document.getElementById('certSubtitle').value,
+            body: document.getElementById('certBody').value,
+            sign1Name: document.getElementById('sign1Name').value,
+            sign1Title: document.getElementById('sign1Title').value,
+            sign2Name: document.getElementById('sign2Name').value,
+            sign2Title: document.getElementById('sign2Title').value,
+            date: document.getElementById('certDate').value
+        };
+    }
+
+    function showCertificatePreview(){
+        if (students.length === 0){ alert('No hay alumnos para previsualizar'); return; }
+        const cfg = getCertificateConfig();
+        const student = students[0];
+        document.getElementById('certificatePreview').classList.remove('hidden');
+        renderCertificate(student.nombre, cfg, 'preview', 'certificateContainer');
+    }
+
+    function renderCertificate(studentName, config, certId, containerId){
+        const container = document.getElementById(containerId);
+        const dateObj = new Date(config.date || new Date());
+        const formattedDate = dateObj.toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'});
+        const certUrl = certId === 'preview' ? 'URL_EJEMPLO' : `${window.location.origin}${window.location.pathname}?cert=${certId}`;
+
+        container.innerHTML = `
+            <div class="certificate-wrapper" id="cert-${certId}">
+                <div class="certificate-border"></div>
+                <div class="cert-company-name">MST CERTIFICA</div>
+                <h1 class="cert-title">${config.title}</h1>
+                <div class="cert-subtitle">${config.subtitle}</div>
+                <div class="cert-recipient">${studentName}</div>
+                <p class="cert-body-text">${escapeHtml(config.body)}</p>
+
+                <div class="cert-footer">
+                    <div class="cert-signature-block">
+                        <div class="signature-line"></div>
+                        <div class="signature-name">${config.sign1Name}</div>
+                        <div style="font-size:13px;color:#666">${config.sign1Title}</div>
+                    </div>
+                    <div class="cert-signature-block">
+                        <div class="signature-line"></div>
+                        <div class="signature-name">${config.sign2Name}</div>
+                        <div style="font-size:13px;color:#666">${config.sign2Title}</div>
+                        <div style="font-size:12px;color:#444;margin-top:6px">${formattedDate}</div>
+                    </div>
+                </div>
+
+                <div class="cert-qr-block">
+                    <div id="qrcode-${certId}"></div>
+                    <div style="font-size:12px;color:var(--primary);margin-top:6px">ID: ${certId}</div>
+                </div>
+            </div>
+        `;
+        setTimeout(()=> generateQR(certUrl, `qrcode-${certId}`), 120);
+    }
+
+    function generateQR(url, elementId){
+        const el = document.getElementById(elementId);
+        if (!el) return;
+        el.innerHTML = '';
+        new QRCode(el, { text: url, width: 88, height: 88, correctLevel: QRCode.CorrectLevel.H });
+    }
+
+    function generateId(){ return 'CERT-' + Date.now() + '-' + Math.random().toString(36).substring(2,8).toUpperCase(); }
+
+    // Render issued certificates with optional search filter
+    function renderIssuedCertificates(search=''){
+        const tbody = document.getElementById('issuedTableBody');
+        let list = certificates.slice().reverse(); // most recent first
+        if (search && search.trim() !== ''){
+            const q = search.trim().toLowerCase();
+            list = list.filter(c => 
+                (c.id && c.id.toLowerCase().includes(q)) ||
+                (c.studentName && c.studentName.toLowerCase().includes(q)) ||
+                (c.studentDNI && c.studentDNI.toLowerCase().includes(q))
+            );
+        }
+        if (list.length === 0){
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#999">No hay certificados</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = list.map(cert => {
+            const date = new Date(cert.date).toLocaleDateString('es-ES');
+            return `
+                <tr>
+                    <td style="font-size:0.85rem">${cert.id}</td>
+                    <td>${cert.studentName}</td>
+                    <td>${cert.studentDNI}</td><td>${cert.studentCourse||''}</td>
+                    <td>${date}</td>
+                    
+                    <td style="display:flex;gap:0.4rem">
+                        <button class="btn btn-success" style="padding:.25rem .5rem" onclick="downloadCertificate('${cert.id}')">Descargar PDF</button>
+                        <button class="btn btn-danger" style="padding:.25rem .5rem" onclick="deleteCertificate('${cert.id}')">Eliminar</button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    function clearIssuedSearch(){ document.getElementById('issuedSearch').value=''; renderIssuedCertificates(); }
+
+    function copyCertLink(url){ navigator.clipboard.writeText(url).then(()=> alert('Enlace copiado al portapapeles')) ; }
+
+    function viewCertificate(certId){ window.open(`?cert=${certId}`, '_blank'); }
+
+    function deleteCertificate(certId){
+        if (!confirm('¿Eliminar certificado? Esta acción no se puede deshacer.')) return;
+        certificates = certificates.filter(c => c.id !== certId);
+        saveToStorage();
+        renderIssuedCertificates(document.getElementById('issuedSearch').value);
+        alert('Certificado eliminado correctamente.');
+    }
+
+    // Improved downloadCertificate: render to fixed A4 container with 20px margins, capture with html2canvas, then embed to jsPDF A4 landscape
+    function downloadCertificate(certId){
+        const cert = certificates.find(c => c.id === certId);
+        if (!cert){ alert('No se encontró el certificado.'); return; }
+
+        // Create temporary A4 container with margins
+        const tempWrapperId = 'a4-temp-wrapper';
+        let wrapper = document.getElementById(tempWrapperId);
+        if (wrapper) wrapper.remove();
+
+        wrapper = document.createElement('div');
+        wrapper.id = tempWrapperId;
+        // Keep it off-screen but attached to DOM so fonts and images load correctly
+        wrapper.style.position = 'fixed';
+        wrapper.style.left = '-9999px';
+        wrapper.style.top = '-9999px';
+        wrapper.style.width = '1122px';
+        wrapper.style.height = '793px';
+        wrapper.style.background = 'white';
+        wrapper.style.boxSizing = 'border-box';
+        wrapper.style.padding = '20px'; // margins requested
+        wrapper.style.display = 'block';
+        document.body.appendChild(wrapper);
+
+        // Create inner certificate area matching preview proportions
+        const inner = document.createElement('div');
+        inner.className = 'certificate-inner';
+        inner.id = `cert-${cert.id}-pdf`;
+
+        // Build inner HTML same as preview (inline to ensure identical rendering)
+        const dateObj = new Date(cert.date || new Date());
+        const formattedDate = dateObj.toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'});
+
+        inner.innerHTML = `
+            <div class="certificate-border"></div>
+            <div class="cert-company-name">MST CERTIFICA</div>
+            <h1 class="cert-title">${escapeHtml(cert.config.title)}</h1>
+            <div class="cert-subtitle">${escapeHtml(cert.config.subtitle)}</div>
+            <div class="cert-recipient">${escapeHtml(cert.studentName)}</div>
+            <p class="cert-body-text">${escapeHtml(cert.config.body)}</p>
+
+            <div class="cert-footer">
+                <div class="cert-signature-block">
+                    <div class="signature-line"></div>
+                    <div class="signature-name">${escapeHtml(cert.config.sign1Name)}</div>
+                    <div style="font-size:13px;color:#666">${escapeHtml(cert.config.sign1Title)}</div>
+                </div>
+                <div class="cert-signature-block">
+                    <div class="signature-line"></div>
+                    <div class="signature-name">${escapeHtml(cert.config.sign2Name)}</div>
+                    <div style="font-size:13px;color:#666">${escapeHtml(cert.config.sign2Title)}</div>
+                    <div style="font-size:12px;color:#444;margin-top:6px">${formattedDate}</div>
+                </div>
+            </div>
+
+            <div class="cert-qr-block" id="cert-qr-${cert.id}"></div>
+        `;
+
+        wrapper.appendChild(inner);
+
+        // Generate QR inside the temp area
+        setTimeout(()=>{
+            const qrEl = document.getElementById(`cert-qr-${cert.id}`);
+            if (qrEl) new QRCode(qrEl, { text: cert.url, width: 120, height: 120, correctLevel: QRCode.CorrectLevel.H });
+
+            // Use html2canvas on the wrapper (includes margins)
+            // scale 3 for high-res
+            html2canvas(wrapper, { scale: 3, useCORS: true, backgroundColor: '#ffffff' }).then(canvas => {
+                const imgData = canvas.toDataURL('image/png');
+                const { jsPDF } = window.jspdf;
+                const pdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+                const pageW = pdf.internal.pageSize.getWidth();
+                const pageH = pdf.internal.pageSize.getHeight();
+
+                // Calculate image dimensions in points
+                // canvas.width and canvas.height are in pixels at scale 3. We'll fit proportionally into pageW x pageH.
+                const imgW = canvas.width;
+                const imgH = canvas.height;
+                const ratio = Math.min(pageW / imgW, pageH / imgH);
+                const renderW = imgW * ratio;
+                const renderH = imgH * ratio;
+                const marginX = (pageW - renderW) / 2;
+                const marginY = (pageH - renderH) / 2;
+
+                pdf.addImage(imgData, 'PNG', marginX, marginY, renderW, renderH, undefined, 'FAST');
+                pdf.save(`Certificado_${cert.id}.pdf`);
+
+                // clean up
+                wrapper.remove();
+            }).catch(err => {
+                console.error(err);
+                alert('Ocurrió un error al generar el PDF. Intente nuevamente.');
+                wrapper.remove();
+            });
+        }, 180);
+    }
+
+    // small helper to avoid XSS in innerHTML construction
+    function escapeHtml(str){
+        if (!str && str !== 0) return '';
+        return String(str).replace(/[&<>"'`=\/]/g, function(s){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','/':'&#x2F;','`':'&#x60;','=':'&#x3D;'})[s]; });
+    }
+
+    // VERIFY and other functions remain the same as before (downloadCertificate updated)
+    function showVerifyView(certId){ showView('verify'); document.getElementById('verifyCertId').value = certId; }
+
+    document.getElementById('verifyForm').addEventListener('submit', (e)=>{
+        e.preventDefault();
+        const dni = document.getElementById('verifyDNI').value;
+        const certId = document.getElementById('verifyCertId').value;
+        const cert = certificates.find(c => c.id === certId);
+        const resultDiv = document.getElementById('verifyResult');
+        if (!cert){ resultDiv.innerHTML = '<div style="padding:1rem;background:#f8d7da;color:#721c24;border-radius:8px">Certificado no encontrado</div>'; resultDiv.classList.remove('hidden'); return; }
+        if (cert.studentDNI !== dni){ resultDiv.innerHTML = '<div style="padding:1rem;background:#f8d7da;color:#721c24;border-radius:8px">DNI incorrecto. Acceso denegado.</div>'; resultDiv.classList.remove('hidden'); return; }
+        resultDiv.innerHTML = `
+            <div style="padding:1rem;background:#d4edda;color:#155724;border-radius:8px">✓ Certificado verificado</div>
+            <div style="background:#f8faff;padding:0.9rem;border-radius:8px;margin-top:0.8rem;text-align:left">
+                <p><strong>Nombre:</strong> ${cert.studentName}</p>
+                <p><strong>DNI:</strong> ${cert.studentDNI}</p>
+                <p><strong>Fecha:</strong> ${new Date(cert.date).toLocaleDateString('es-ES')}</p>
+                <p><strong>ID:</strong> ${cert.id}</p>
+            </div>
+            <div id="verifiedCertContainer" style="margin-top:1rem"></div>
+            <div style="margin-top:0.8rem">
+                <button class="btn btn-primary" onclick="downloadCertificate('${cert.id}')">Descargar Certificado (PDF)</button>
+            </div>
+        `;
+        resultDiv.classList.remove('hidden');
+        setTimeout(()=> renderCertificate(cert.studentName, cert.config, cert.id, 'verifiedCertContainer'), 120);
+    });
+
+    function backToLogin(){ showView('login'); document.getElementById('verifyForm').reset(); document.getElementById('verifyResult').innerHTML = ''; document.getElementById('verifyResult').classList.add('hidden'); }
+
+    // Storage helpers (same as before)
+    function saveToStorage(){ localStorage.setItem('mst_students', JSON.stringify(students)); localStorage.setItem('mst_certificates', JSON.stringify(certificates)); }
+    function loadFromStorage(){
+        const s = localStorage.getItem('mst_students');
+        const c = localStorage.getItem('mst_certificates');
+        if (s){ students = JSON.parse(s); renderStudentsTable(); }
+        if (c){ certificates = JSON.parse(c); }
+    }
+</script>
+</body>
+</html>
